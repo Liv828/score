@@ -1,124 +1,195 @@
-// 算分程序（独立于游戏）
-// 使用方法：
-// 1. 定义三行牌，每行为 {color, number} 数组
-// 2. 调用 calculateScore(rows) 返回总分
-
-// ---------- 辅助函数（从原游戏抽取并适配） ----------
-function evaluateRow(cards) {
-    if (cards.length === 0) return { type: "高牌", score: 0, details: {} };
-    const n = cards.length;
-    const numbers = cards.map(c => c.number);
-    const colors = cards.map(c => c.color);
-    const sortedNums = [...numbers].sort((a,b)=>a-b);
-
-    if (n === 2) {
-        if (cards[0].number === cards[1].number) {
-            const pairValue = cards[0].number;
-            const score = pairValue;
-            return { type: "对子", score: score, details: { pairValue, third: null } };
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <title>犬神连牌型算分器</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #f0f2f5;
+            padding: 20px;
         }
-        return { type: "高牌", score: 0, details: {} };
-    } else if (n === 3) {
-        if (new Set(colors).size === 1 && sortedNums[2] - sortedNums[0] === 2 && new Set(numbers).size === 3)
-            return { type: "同花顺", score: 10, details: { maxNum: sortedNums[2] } };
-        else if (new Set(colors).size === 1)
-            return { type: "同色", score: 7, details: { maxNum: sortedNums[2] } };
-        else if (new Set(numbers).size === 1)
-            return { type: "三条", score: 5, details: { tripleValue: numbers[0] } };
-        else if (sortedNums[1] === sortedNums[0]+1 && sortedNums[2] === sortedNums[1]+1)
-            return { type: "顺子", score: 3, details: { maxNum: sortedNums[2] } };
-        const count = {};
-        numbers.forEach(n => count[n] = (count[n]||0)+1);
-        for (let [num, cnt] of Object.entries(count)) {
-            if (cnt === 2) {
-                const other = numbers.find(n => n != num);
-                return { type: "对子", score: 2 , details: { pairValue: parseInt(num), third: other } };
+        .container {
+            max-width: 1000px;
+            margin: auto;
+            background: white;
+            border-radius: 20px;
+            padding: 20px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+        h1 {
+            text-align: center;
+            color: #2c3e50;
+        }
+        .row-block {
+            background: #f8f9fa;
+            border-radius: 16px;
+            padding: 15px;
+            margin-bottom: 20px;
+            border: 1px solid #ddd;
+        }
+        .row-title {
+            font-weight: bold;
+            font-size: 1.2rem;
+            margin-bottom: 10px;
+            color: #e67e22;
+        }
+        .cards {
+            display: flex;
+            gap: 20px;
+            flex-wrap: wrap;
+            margin-bottom: 15px;
+        }
+        .card-input {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background: #fff;
+            border-radius: 12px;
+            padding: 8px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+        select {
+            margin: 5px;
+            padding: 6px;
+            border-radius: 8px;
+            border: 1px solid #ccc;
+            background: white;
+        }
+        .result-area {
+            background: #ecf0f1;
+            border-radius: 16px;
+            padding: 15px;
+            margin-top: 20px;
+        }
+        .result-line {
+            font-size: 1rem;
+            margin: 8px 0;
+        }
+        button {
+            background: #27ae60;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 30px;
+            font-size: 1rem;
+            cursor: pointer;
+            width: 100%;
+            margin-top: 10px;
+        }
+        button:hover {
+            background: #2ecc71;
+        }
+        footer {
+            text-align: center;
+            margin-top: 20px;
+            font-size: 12px;
+            color: #7f8c8d;
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>🃏 犬神连牌型算分器 🃏</h1>
+    <p style="text-align:center">填入三行牌（第一行2张，第二行3张，第三行3张），系统将计算最终得分（含一柱擎天+5分）</p>
+
+    <div class="row-block">
+        <div class="row-title">第一行（容量2）</div>
+        <div class="cards" id="row0"></div>
+    </div>
+    <div class="row-block">
+        <div class="row-title">第二行（容量3）</div>
+        <div class="cards" id="row1"></div>
+    </div>
+    <div class="row-block">
+        <div class="row-title">第三行（容量3）</div>
+        <div class="cards" id="row2"></div>
+    </div>
+
+    <button id="calcBtn">📊 计算得分</button>
+
+    <div class="result-area" id="result">
+        <div class="result-line">点击按钮查看结果</div>
+    </div>
+    <footer>规则：牌型强度递增（爆牌得0分），龙要求每行数字严格递增（如65不算递增）且数字连续1-8或2-9。一柱擎天为三行有公共数字，额外+5分。特殊牌型与基础分取高。</footer>
+</div>
+
+<script>
+    // 颜色列表（与游戏一致）
+    const COLORS = ["红","橙","黄","绿","青","蓝","紫","粉","棕","灰"];
+    const NUMBERS = [1,2,3,4,5,6,7,8,9];
+
+    // 生成下拉选项
+    function createSelect(options, defaultValue) {
+        const select = document.createElement('select');
+        options.forEach(opt => {
+            const option = document.createElement('option');
+            option.value = opt;
+            option.textContent = opt;
+            if (opt === defaultValue) option.selected = true;
+            select.appendChild(option);
+        });
+        return select;
+    }
+
+    // 初始化界面：为三行生成牌输入控件
+    const rowSizes = [2,3,3];
+    const containers = [document.getElementById('row0'), document.getElementById('row1'), document.getElementById('row2')];
+
+    for (let i = 0; i < 3; i++) {
+        const size = rowSizes[i];
+        for (let j = 0; j < size; j++) {
+            const div = document.createElement('div');
+            div.className = 'card-input';
+            const colorSelect = createSelect(COLORS, '红');
+            const numberSelect = createSelect(NUMBERS, '1');
+            div.appendChild(colorSelect);
+            div.appendChild(numberSelect);
+            containers[i].appendChild(div);
+        }
+    }
+
+    // ------------------ 核心算分逻辑（从游戏抽取并适配） ------------------
+    function evaluateRow(cards) {
+        if (cards.length === 0) return { type: "高牌", score: 0, details: {} };
+        const n = cards.length;
+        const numbers = cards.map(c => c.number);
+        const colors = cards.map(c => c.color);
+        const sortedNums = [...numbers].sort((a,b)=>a-b);
+
+        if (n === 2) {
+            if (cards[0].number === cards[1].number) {
+                const pairValue = cards[0].number;
+                const score = pairValue;
+                return { type: "对子", score: score, details: { pairValue, third: null } };
             }
+            return { type: "高牌", score: 0, details: {} };
+        } else if (n === 3) {
+            if (new Set(colors).size === 1 && sortedNums[2] - sortedNums[0] === 2 && new Set(numbers).size === 3)
+                return { type: "同花顺", score: 10, details: { maxNum: sortedNums[2] } };
+            else if (new Set(colors).size === 1)
+                return { type: "同色", score: 7, details: { maxNum: sortedNums[2] } };
+            else if (new Set(numbers).size === 1)
+                return { type: "三条", score: 5, details: { tripleValue: numbers[0] } };
+            else if (sortedNums[1] === sortedNums[0]+1 && sortedNums[2] === sortedNums[1]+1)
+                return { type: "顺子", score: 3, details: { maxNum: sortedNums[2] } };
+            const count = {};
+            numbers.forEach(n => count[n] = (count[n]||0)+1);
+            for (let [num, cnt] of Object.entries(count)) {
+                if (cnt === 2) {
+                    const other = numbers.find(n => n != num);
+                    return { type: "对子", score: 2 , details: { pairValue: parseInt(num), third: other } };
+                }
+            }
+            return { type: "高牌", score: 0, details: { maxNum: sortedNums[2] } };
         }
-        return { type: "高牌", score: 0, details: { maxNum: sortedNums[2] } };
+        return { type: "高牌", score: 0 };
     }
-    return { type: "高牌", score: 0 };
-}
 
-// 检查一行是否递增（从小到大）
-function isRowIncreasing(row) {
-    if (row.length === 2) {
-        return row[0].number < row[1].number;
-    } else if (row.length === 3) {
-        return row[0].number < row[1].number && row[1].number < row[2].number;
-    }
-    return true;
-}
-
-// 特殊牌型计算（与游戏内一致，包含行内递增限制）
-function getSpecialBonus(rows) {
-    const allCards = rows.flat();
-    if (allCards.length !== 8) return 0;
-    const nums = allCards.map(c => c.number);
-    const colors = allCards.map(c => c.color);
-    const sortedNums = [...nums].sort((a,b)=>a-b);
-    const isSeq = (sortedNums[0] === 1 && sortedNums[7] === 8) || (sortedNums[0] === 2 && sortedNums[7] === 9);
-    let dragon = false;
-    if (isSeq && new Set(nums).size === 8) {
-        // 龙必须每行递增
-        if (rows.every(row => isRowIncreasing(row))) {
-            dragon = true;
-        }
-    }
-    const count = {};
-    nums.forEach(n => count[n] = (count[n]||0)+1);
-    const allPairs = Object.values(count).every(v => v%2 === 0);
-    const row0 = rows[0]; const row1 = rows[1]; const row2 = rows[2];
-    const isRow0Seq = row0.length===2 && Math.abs(row0[0].number - row0[1].number) === 1;
-    const isRow1Seq = row1.length===3 && (()=>{let n=row1.map(c=>c.number).sort((a,b)=>a-b); return n[1]===n[0]+1 && n[2]===n[1]+1;})();
-    const isRow2Seq = row2.length===3 && (()=>{let n=row2.map(c=>c.number).sort((a,b)=>a-b); return n[1]===n[0]+1 && n[2]===n[1]+1;})();
-    const threeSnakes = isRow0Seq && isRow1Seq && isRow2Seq;
-    const allColorsDiff = new Set(colors).size === 8;
-    const allColorsSame = new Set(colors).size === 1;
-    const allOdd = nums.every(n => n%2===1);
-    const allEven = nums.every(n => n%2===0);
-    const oddEven = allOdd || allEven;
-    const eachRowSameColor = rows.every(row => new Set(row.map(c => c.color)).size === 1);
-
-    // 六条（数字或颜色≥6）
-    const colorCount = {};
-    colors.forEach(c => colorCount[c] = (colorCount[c]||0)+1);
-    const hasSixColor = Object.values(colorCount).some(v => v >= 6);
-    const hasSixNumber = Object.values(count).some(v => v >= 6);
-    const hasSix = hasSixNumber || hasSixColor;
-    // 八尊（数字或颜色=8）
-    const hasEightNumber = Object.values(count).some(v => v === 8);
-    const colorEight = allColorsSame;
-    const hasEight = hasEightNumber || colorEight;
-
-    let best = 0;
-    if (dragon && allColorsSame) best = 90;           // 金龙
-    else if (dragon && allColorsDiff) best = 35;      // 异色龙
-    else if (dragon && eachRowSameColor) best = 35;   // 青龙
-    else if (hasEight) best = 35;                     // 八尊
-    else if (hasSix) best = 25;                       // 六条
-    else if (dragon) best = 15;                       // 普通龙
-    else if (threeSnakes) best = 10;                  // 三蛇
-    else if (allPairs) best = 10;                     // 四对以上
-    else if (allColorsDiff) best = 10;                // 异色
-    else if (oddEven) best = 10;                      // 全单/全双
-    return best;
-}
-
-// 一柱擎天：三行有公共数字
-function hasTedutedu(rows) {
-    const rowSets = rows.map(row => new Set(row.map(c => c.number)));
-    const commonNumbers = [...rowSets[0]].filter(num => rowSets[1].has(num) && rowSets[2].has(num));
-    return commonNumbers.length > 0;
-}
-
-// 计算总分的核心函数
-function calculateScore(rows) {
-    // 检查是否爆牌（强度递增）
     function compareRows(rowA, rowB) {
+        const TYPE_STRENGTH = { "高牌":0, "对子":1, "顺子":2, "三条":3, "同色":4, "同花顺":5 };
         const evalA = evaluateRow(rowA);
         const evalB = evaluateRow(rowB);
-        const TYPE_STRENGTH = { "高牌":0, "对子":1, "顺子":2, "三条":3, "同色":4, "同花顺":5 };
         if (TYPE_STRENGTH[evalA.type] !== TYPE_STRENGTH[evalB.type]) {
             return TYPE_STRENGTH[evalA.type] - TYPE_STRENGTH[evalB.type];
         }
@@ -134,6 +205,7 @@ function calculateScore(rows) {
             return maxA - maxB;
         }
     }
+
     function isBusted(rows) {
         if (rows[0].length === 0 || rows[1].length === 0 || rows[2].length === 0) return false;
         const cmp1 = compareRows(rows[0], rows[1]);
@@ -141,31 +213,175 @@ function calculateScore(rows) {
         return cmp1 > 0 || cmp2 > 0;
     }
 
-    if (isBusted(rows)) return 0;
-    let baseScore = 0;
-    for (let i=0; i<3; i++) {
-        const eval = evaluateRow(rows[i]);
-        baseScore += eval.score;
+    function isRowIncreasing(row) {
+        if (row.length === 2) {
+            return row[0].number < row[1].number;
+        } else if (row.length === 3) {
+            return row[0].number < row[1].number && row[1].number < row[2].number;
+        }
+        return true;
     }
-    const special = getSpecialBonus(rows);
-    let total = Math.max(baseScore, special);
-    if (hasTedutedu(rows)) total += 5;
-    return total;
-}
 
-// 示例用法
-// 定义三行牌，每行为 {color, number} 对象数组
-const rows = [
-    [{color:'蓝', number:7}, {color:'黄', number:8}],
-    [{color:'橙', number:3}, {color:'灰', number:2}, {color:'绿', number:1}],
-    [{color:'青', number:6}, {color:'紫', number:4}, {color:'绿', number:5}]
-];
-console.log('得分：', calculateScore(rows));  // 15
+    function getSpecialBonus(rows) {
+        const allCards = rows.flat();
+        if (allCards.length !== 8) return 0;
+        const nums = allCards.map(c => c.number);
+        const colors = allCards.map(c => c.color);
+        const sortedNums = [...nums].sort((a,b)=>a-b);
+        const isSeq = (sortedNums[0] === 1 && sortedNums[7] === 8) || (sortedNums[0] === 2 && sortedNums[7] === 9);
+        let dragon = false;
+        if (isSeq && new Set(nums).size === 8) {
+            // 龙必须每行递增
+            if (rows.every(row => isRowIncreasing(row))) {
+                dragon = true;
+            }
+        }
+        const count = {};
+        nums.forEach(n => count[n] = (count[n]||0)+1);
+        const allPairs = Object.values(count).every(v => v%2 === 0);
+        const row0 = rows[0]; const row1 = rows[1]; const row2 = rows[2];
+        const isRow0Seq = row0.length===2 && Math.abs(row0[0].number - row0[1].number) === 1;
+        const isRow1Seq = row1.length===3 && (()=>{let n=row1.map(c=>c.number).sort((a,b)=>a-b); return n[1]===n[0]+1 && n[2]===n[1]+1;})();
+        const isRow2Seq = row2.length===3 && (()=>{let n=row2.map(c=>c.number).sort((a,b)=>a-b); return n[1]===n[0]+1 && n[2]===n[1]+1;})();
+        const threeSnakes = isRow0Seq && isRow1Seq && isRow2Seq;
+        const allColorsDiff = new Set(colors).size === 8;
+        const allColorsSame = new Set(colors).size === 1;
+        const allOdd = nums.every(n => n%2===1);
+        const allEven = nums.every(n => n%2===0);
+        const oddEven = allOdd || allEven;
+        const eachRowSameColor = rows.every(row => new Set(row.map(c => c.color)).size === 1);
 
-// 测试您说的“65 234 789”不是龙
-const rows2 = [
-    [{color:'红', number:6}, {color:'红', number:5}],
-    [{color:'红', number:2}, {color:'红', number:3}, {color:'红', number:4}],
-    [{color:'红', number:7}, {color:'红', number:8}, {color:'红', number:9}]
-];
-console.log('第二例得分：', calculateScore(rows2));  // 基础分6（第一行0，后两行顺子各3），特殊牌型无龙，因此取6分，再加一柱擎天？三行公共数字？无，总分6。
+        // 六条
+        const colorCount = {};
+        colors.forEach(c => colorCount[c] = (colorCount[c]||0)+1);
+        const hasSixColor = Object.values(colorCount).some(v => v >= 6);
+        const hasSixNumber = Object.values(count).some(v => v >= 6);
+        const hasSix = hasSixNumber || hasSixColor;
+        // 八尊
+        const hasEightNumber = Object.values(count).some(v => v === 8);
+        const colorEight = allColorsSame;
+        const hasEight = hasEightNumber || colorEight;
+
+        let best = 0;
+        if (dragon && allColorsSame) best = 90;
+        else if (dragon && allColorsDiff) best = 35;
+        else if (dragon && eachRowSameColor) best = 35;
+        else if (hasEight) best = 35;
+        else if (hasSix) best = 25;
+        else if (dragon) best = 15;
+        else if (threeSnakes) best = 10;
+        else if (allPairs) best = 10;
+        else if (allColorsDiff) best = 10;
+        else if (oddEven) best = 10;
+        return best;
+    }
+
+    function hasTedutedu(rows) {
+        const rowSets = rows.map(row => new Set(row.map(c => c.number)));
+        const commonNumbers = [...rowSets[0]].filter(num => rowSets[1].has(num) && rowSets[2].has(num));
+        return commonNumbers.length > 0;
+    }
+
+    function calculateScore(rows) {
+        if (isBusted(rows)) return { total: 0, message: "爆牌（行强度递减）" };
+        let baseScore = 0;
+        const rowEvals = [];
+        for (let i=0; i<3; i++) {
+            const eval = evaluateRow(rows[i]);
+            baseScore += eval.score;
+            rowEvals.push(`${i===0?'第一行':i===1?'第二行':'第三行'}：${eval.type} ${eval.score}分`);
+        }
+        const special = getSpecialBonus(rows);
+        const tedu = hasTedutedu(rows);
+        let total = Math.max(baseScore, special);
+        if (tedu) total += 5;
+
+        return {
+            total,
+            baseScore,
+            special,
+            tedu,
+            rowEvals,
+            busted: false
+        };
+    }
+
+    // 获取用户输入
+    function getRowsFromUI() {
+        const rows = [];
+        for (let i = 0; i < 3; i++) {
+            const rowDivs = containers[i].querySelectorAll('.card-input');
+            const row = [];
+            rowDivs.forEach(div => {
+                const colorSelect = div.querySelector('select:first-child');
+                const numberSelect = div.querySelector('select:last-child');
+                row.push({
+                    color: colorSelect.value,
+                    number: parseInt(numberSelect.value)
+                });
+            });
+            rows.push(row);
+        }
+        return rows;
+    }
+
+    // 显示结果
+    document.getElementById('calcBtn').addEventListener('click', () => {
+        const rows = getRowsFromUI();
+        const result = calculateScore(rows);
+        const resultDiv = document.getElementById('result');
+        if (result.busted) {
+            resultDiv.innerHTML = `<div class="result-line" style="color:red">❌ ${result.message}</div>`;
+        } else {
+            let html = `<div class="result-line">📊 基础分合计：${result.baseScore}</div>`;
+            html += `<div class="result-line">✨ 特殊牌型得分：${result.special}</div>`;
+            html += `<div class="result-line">🏆 一柱擎天：${result.tedu ? '有（+5分）' : '无'}</div>`;
+            html += `<div class="result-line" style="font-size:1.2rem; font-weight:bold">🎯 最终得分：${result.total}</div>`;
+            html += `<div class="result-line">📝 各行评估：${result.rowEvals.join('； ')}</div>`;
+            resultDiv.innerHTML = html;
+        }
+    });
+
+    // 预设一个示例按钮，填入蓝7黄8；橙3灰2绿1；青6紫4绿5
+    function fillExample() {
+        // 第一行：蓝7，黄8
+        const row0Divs = containers[0].querySelectorAll('.card-input');
+        if (row0Divs.length >= 2) {
+            const selectColor1 = row0Divs[0].querySelector('select:first-child');
+            const selectNum1 = row0Divs[0].querySelector('select:last-child');
+            selectColor1.value = '蓝';
+            selectNum1.value = '7';
+            const selectColor2 = row0Divs[1].querySelector('select:first-child');
+            const selectNum2 = row0Divs[1].querySelector('select:last-child');
+            selectColor2.value = '黄';
+            selectNum2.value = '8';
+        }
+        // 第二行：橙3，灰2，绿1
+        const row1Divs = containers[1].querySelectorAll('.card-input');
+        if (row1Divs.length >= 3) {
+            const colors = ['橙','灰','绿'];
+            const nums = [3,2,1];
+            for (let i=0;i<3;i++) {
+                const selColor = row1Divs[i].querySelector('select:first-child');
+                const selNum = row1Divs[i].querySelector('select:last-child');
+                selColor.value = colors[i];
+                selNum.value = nums[i];
+            }
+        }
+        // 第三行：青6，紫4，绿5
+        const row2Divs = containers[2].querySelectorAll('.card-input');
+        if (row2Divs.length >= 3) {
+            const colors = ['青','紫','绿'];
+            const nums = [6,4,5];
+            for (let i=0;i<3;i++) {
+                const selColor = row2Divs[i].querySelector('select:first-child');
+                const selNum = row2Divs[i].querySelector('select:last-child');
+                selColor.value = colors[i];
+                selNum.value = nums[i];
+            }
+        }
+    }
+    fillExample(); // 自动填入示例，方便测试
+</script>
+</body>
+</html>
